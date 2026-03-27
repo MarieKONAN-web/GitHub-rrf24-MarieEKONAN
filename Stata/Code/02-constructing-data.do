@@ -5,6 +5,12 @@
 	// Load household-level data (HH)
 	use "${data}/Intermediate/TZA_CCT_HH.dta", clear
 	
+	global data "/Users/kmydr/Documents/WGB couses Reproducible Research Fundamentals/Construction-Hands-on/Data"
+		* Load TZA_CCT_baseline.csv
+	import delimited "${data}/Intermediate/TZA_CCT_HH.csv", clear
+	
+	
+	
 	
 	// Exercise 1: Plan construction outputs ----
 		// Plan the following outputs:
@@ -15,6 +21,8 @@
 			// 5. Average sick days.
 			// 6. Total treatment cost in USD.
 			// 7. Total medical facilities.
+			
+			
 	
 	// Exercise 2: Standardize conversion values ----
 		// Define standardized conversion values:
@@ -22,50 +30,54 @@
 				// Equal to area farm if unit is acres, 
 				// otherwise multiplied by value of hectare in acres
 			// 2. USD conversion factor.
+			
+	* Area in acres.		
 	
-		global acre_conv ???
+		global acre_conv 2.47
 	
 	di $acre_conv
 	
-	generate 	area_acre = ??? 				if ??? == 1 , after(ar_farm)
-	replace 	area_acre = ??? * $acre_conv 	if ??? == 2
+	generate   area_acre = ar_farm  if ar_farm_unit == "Acre" , after(ar_farm)
 	
-	lab var		area_acre ???
+	replace   area_acre = ar_farm * $acre_conv if ar_farm_unit == "Hectare" 
+	
+	lab var	area_acre "Farm area in acres"
 	
 	* Consumption in usd
-	global usd ???
+	global usd 2300
 	
-	foreach cons_var in ??? ??? {
+	foreach cons_var in food_cons nonfood_cons {
 		
 		* Save labels 
 		local `cons_var'_lab: variable label `cons_var'
 		
 		* generate vars
-		gen `cons_var'_usd = ??? * ??? , after(???)
+		gen `cons_var'_usd = `cons_var'/ $usd , after(`cons_var')
 		
 		* apply labels to new variables
-		lab var `cons_var'_usd ???
+		lab var `cons_var'_usd " `cons_var'_lab (USD)"
 		
 	}
 	
 	// Exercise 3: Handle outliers ----
 		// you can use custom Winsorization function to handle outliers.
+		ssc install winsor2
 
-	local winvars ??? ??? ???
+	local winvars food_cons nonfood_cons area_acre
 	
 	foreach win_var of local winvars {
 		
 		local `win_var'_lab: variable label `win_var'
 		
-		winsor 	`win_var', p(???) high gen(`win_var'_w)
+		winsor2 	`win_var', cuts(0 95) suffix(_w)
 		order 	`win_var'_w, after(`win_var')
 		lab var `win_var'_w "``win_var'_lab' (Winsorized 0.05)"
 		
 	}
 	
-	//Save tempfile	
+	// Save tempfile  	
 	
-	
+	save "${data}/Intermediate/TZA_CCT_HH.dta", replace
 *-------------------------------------------------------------------------------	
 * Data construction: HH - mem
 *------------------------------------------------------------------------------- 	
@@ -77,43 +89,58 @@
 				// 2. Any member can read/write.
 				// 3. Average sick days.
 				// 4. Total treatment cost in USD.
-	use "${data}/Intermediate/TZA_CCT_HH_mem.dta", clear
-	collapse 	(sum) ??? ///
-				(max) ??? ///
-				(mean) m_cost = ??? ???, by(???)
+	use "${data}/Intermediate/TZA_CCT_HH.dta", clear
+	
+	
+	collapse (max) any_sick = sick ///
+         (max) any_read = read ///
+         (mean) avg_sick_days = duration ///
+         (sum) total_food_usd = food_cons_usd ///
+         (sum) total_nonfood_usd = nonfood_cons_usd, by(vid)
 				
-	replace treat_cost = ??? if mi(???)	
+	replace total_food_usd = 0 if mi(total_food_usd)
+    replace total_nonfood_usd = 0 if mi(total_nonfood_usd)	
 	
 				//Cost in USD
-	gen ??? = ??? * ???
+	gen total_cost_usd = total_food_usd + total_nonfood_usd
+ lab var total_cost_usd "Total consumption cost (USD)"
 
 				// Add labels	
 				
-	lab var ??? 		???
-	lab var ??? 		???
-	lab var ??? 		???
-	lab var ??? 		???
+lab var any_sick "Any household member was sick"
+lab var any_read "Any household member can read/write"
+lab var avg_sick_days "Average sick days per household"
+
 	
-	drop ??? ??? 
+	drop treat_cost
 
 				// Save tempfile  
-	
+	save "${data}/Intermediate/TZA_CCT_HH_men.dta", replace
 	
 *-------------------------------------------------------------------------------	
 * Data construction: merge all hh datasets
 *------------------------------------------------------------------------------- 	
-		use `hh', clear 
+		use "${data}/Intermediate/TZA_CCT_HH.dta", clear 
 
 	// Exercise 5: Merge HH and HH-member data ----
 		// Instructions:
 			// Merge the household-level data with the HH-member level indicators.
-	merge ??? ??? using ???, assert(3) nogen 
+	merge m:1 vid using "${data}/Intermediate/TZA_CCT_HH_men.dta", assert(3) nogen 
 			
 			// Merge hh and member data with the treatment data, ensure the treatment status is included in the final dataset.
- 	merge ??? ??? using ???, assert(3) nogen 
+			
+			import delimited "${data}/Raw/treat_status.csv", clear
+			tempfile treat
+            save `treat'
+			
+			use "${data}/Intermediate/TZA_CCT_HH.dta", clear
+            merge m:1 vid using `treat'
+					
+ 	*merge 1:1 using ${data}/Intermediate/TZA_CCT_Treatment.dta", assert(3) nogen 
 
 	
 			//Save data
+	save "${data}/Final/TZA_CCT_HH_F.dta", replace
 
 *-------------------------------------------------------------------------------	
 * Data construction: Secondary data
@@ -139,4 +166,4 @@
 
 	
 *************************************************************************** end!
-	
+	import delimited "${data}/Raw/treat_status.csv", clear
